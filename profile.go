@@ -16,6 +16,28 @@ type ProfileRoute struct {
 	Port      json.Number `json:"port"`
 }
 
+// Direct profiles may return an empty string instead of a numeric proxy port.
+// Retain strict numeric decoding for active proxies and other malformed values.
+func (r *ProfileRoute) UnmarshalJSON(data []byte) error {
+	type plain ProfileRoute
+	var wire struct {
+		plain
+		Port json.RawMessage `json:"port"`
+	}
+	if err := json.Unmarshal(data, &wire); err != nil {
+		return err
+	}
+	if wire.ProxyType == "noproxy" && string(wire.Port) == `""` {
+		wire.plain.Port = ""
+	} else if len(wire.Port) > 0 {
+		if err := json.Unmarshal(wire.Port, &wire.plain.Port); err != nil {
+			return errors.New("invalid BitBrowser profile port")
+		}
+	}
+	*r = ProfileRoute(wire.plain)
+	return nil
+}
+
 func (c *Client) ProfileRoute(ctx context.Context, id string) (ProfileRoute, error) {
 	var route ProfileRoute
 	if id == "" {
